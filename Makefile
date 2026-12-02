@@ -36,6 +36,9 @@ clean:
 	gleam clean
 	rm -rf $(STAGE_DIR)
 	rm -rf $(PACKAGE_DIR)
+	rm -rf ./priv/example/build
+	rm -rf ./priv/example/staging
+	rm -rf ./priv/example/packages
 
 .PHONY: format # gleam format
 format:
