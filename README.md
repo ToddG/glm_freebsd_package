@@ -119,15 +119,19 @@ See [this example gleam.toml](https://github.com/ToddG/glm_freebsd_package/blob/
 NOTE: everything that is optional has a default value. Unless you need to override the default values, you can omit the defaults (I do).
 ```toml
 [freebsd]
+# required
 pkg_origin = "example_company/example"
+# required
 pkg_comment = "A simple one-line comment about this package."
 # optional
 pkg_arch = "freebsd:15:x86:64"
+# required
 pkg_www = "https://github.com/toddg/some_repo"
 # optional
 pkg_license_logic = "single"
 # optional
 pkg_licenses = ["MIT"]
+# required
 pkg_description = """
     line 01 : multi-line-package description....
     line 02 : multi-line-package description....
@@ -137,12 +141,15 @@ pkg_description = """
     """
 # optional
 # pkg_root_dir = "/some/root/path/for/this/package"
+# required
 pkg_maintainer = "package_maintainer@example.com"
+# required
 pkg_config_dir = "/tmp/example"
 # optional
 pkg_env_file = "example.env"
 # optional
 pkg_user_name = "example"
+# required
 pkg_user_uid = "1234"
 # optional
 pkg_proc_name = "/usr/local/lib/erlang28/*/bin/beam.smp"
@@ -158,6 +165,7 @@ pkg_command = "entrypoint.sh"
 pkg_command_args = "run"
 # optional
 pkg_daemon_flags = ""
+# required
 pkg_plist_lines = [
     { type = "file", src = "priv/data/wibble.txt", dest = "/usr/local/wibble/wibble.txt", mode = "0700", owner = "", group = "" },
     { type = "directory", src_dir = "priv/data/wobble_dir", dest_dir = "/usr/local/wobble", mode = "0700", owner = "", group = "" },
@@ -316,9 +324,9 @@ pub type Config {
   app_name: String,
   /// Gleam application version, used in template(s): +MANIFEST, required (no default).
   app_version: String,
-  /// Freebsd package user name, used in +POST_INSTALL and rc, defaults to `app_name`.
+  /// Freebsd package user name, used in +POST_INSTALL and rc, defaults to `root`.
   pkg_user_name: String,
-  /// Freebsd package user uid, used in +POST_INSTALL and rc, required (no default).
+  /// Freebsd package user uid, used in +POST_INSTALL and rc, defaults to '0'.
   pkg_user_uid: String,
   /// Freebsd package long description, used in +DESC, required (no default).
   pkg_description: String,

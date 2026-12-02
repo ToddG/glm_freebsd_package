@@ -177,11 +177,11 @@ pub type Config {
     app_name: String,
     /// Gleam application version, used in template(s): +MANIFEST, required (no default).
     app_version: String,
-    /// Freebsd package user name, used in +POST_INSTALL and rc, defaults to `app_name`.
+    /// Freebsd package user name, used in +POST_INSTALL and rc, defaults to `root`.
     pkg_user_name: String,
     /// Freebsd package user uid, used in +POST_INSTALL and rc. If not provided, then no new users
-    /// will be created.
-    pkg_user_uid: Option(String),
+    /// will be created, and the pkg_user_uid will be '0' for root.
+    pkg_user_uid: String,
     /// Freebsd root directory, used in +POST_INSTALL defaults to not using `-R PKG_ROOT_DIR` in commands using `pw`.
     pkg_root_dir: Option(String),
     /// Freebsd package long description, used in +DESC, required (no default).
@@ -328,15 +328,16 @@ pub fn load_toml(
 pub fn new_config(toml: Dict(String, Toml)) -> Result(Config, AppError) {
   use app_name <- result.try(get_string(toml, "name"))
   use app_version <- result.try(get_string(toml, "version"))
-  use pkg_user_name <- result.try(get_optional_string(
+  use pkg_user_name <- result.try(get_string_with_default(
     toml,
     "freebsd.pkg_user_name",
-    app_name,
+    "root",
   ))
-  use pkg_user_uid <- result.try(case get_string(toml, "freebsd.pkg_user_uid") {
-    Ok(uid) -> uid |> Some |> Ok
-    Error(_) -> None |> Ok
-  })
+  use pkg_user_uid <- result.try(get_string_with_default(
+    toml,
+    "freebsd.pkg_user_uid",
+    "0",
+  ))
   let pkg_root_dir = case get_string(toml, "freebsd.pkg_root_dir") {
     Ok(s) -> Some(s)
     Error(_) -> None
@@ -344,68 +345,68 @@ pub fn new_config(toml: Dict(String, Toml)) -> Result(Config, AppError) {
   use pkg_description <- result.try(get_string(toml, "freebsd.pkg_description"))
   use pkg_maintainer <- result.try(get_string(toml, "freebsd.pkg_maintainer"))
   use pkg_dependencies <- result.try(new_pkg_dependencies(toml))
-  use pkg_proc_name <- result.try(get_optional_string(
+  use pkg_proc_name <- result.try(get_string_with_default(
     toml,
     "freebsd.pkg_proc_name",
     "/usr/local/lib/erlang28/*/bin/beam.smp",
   ))
   use pkg_config_dir <- result.try(get_string(toml, "freebsd.pkg_config_dir"))
-  use pkg_path_extensions <- result.try(get_optional_string(
+  use pkg_path_extensions <- result.try(get_string_with_default(
     toml,
     "freebsd.pkg_path_extensions",
     "/usr/local/lib/erlang28/bin",
   ))
-  use pkg_var_dir <- result.try(get_optional_string(
+  use pkg_var_dir <- result.try(get_string_with_default(
     toml,
     "freebsd.pkg_var_dir",
     filepath.join("/var", app_name),
   ))
-  use pkg_env_file <- result.try(get_optional_string(
+  use pkg_env_file <- result.try(get_string_with_default(
     toml,
     "freebsd.pkg_env_file",
     app_name <> ".env",
   ))
-  use pkg_prefix <- result.try(get_optional_string(
+  use pkg_prefix <- result.try(get_string_with_default(
     toml,
     "freebsd.pkg_prefix",
     "/usr/local",
   ))
-  use pkg_command <- result.try(get_optional_string(
+  use pkg_command <- result.try(get_string_with_default(
     toml,
     "freebsd.pkg_command",
     "entrypoint.sh",
   ))
-  use pkg_command_args <- result.try(get_optional_string(
+  use pkg_command_args <- result.try(get_string_with_default(
     toml,
     "freebsd.pkg_command_args",
     "run",
   ))
-  use pkg_daemon_flags <- result.try(get_optional_string(
+  use pkg_daemon_flags <- result.try(get_string_with_default(
     toml,
     "freebsd.pkg_daemon_flags",
     "",
   ))
   use pkg_plist_lines <- result.try(new_pkg_plist_lines(toml))
 
-  use pkg_origin <- result.try(get_optional_string(
+  use pkg_origin <- result.try(get_string_with_default(
     toml,
     "freebsd.pkg_origin",
     "private/" <> app_name,
   ))
   use pkg_comment <- result.try(get_string(toml, "freebsd.pkg_comment"))
-  use pkg_arch <- result.try(get_optional_string(
+  use pkg_arch <- result.try(get_string_with_default(
     toml,
     "freebsd.pkg_arch",
     "freebsd:15:x86:64",
   ))
   use pkg_www <- result.try(get_string(toml, "freebsd.pkg_www"))
-  use pkg_license_logic <- result.try(get_optional_string(
+  use pkg_license_logic <- result.try(get_string_with_default(
     toml,
     "freebsd.pkg_license_logic",
     "single",
   ))
   use pkg_licenses <- result.try(
-    get_optional_strings(toml, "freebsd.pkg_licenses", ["PRIVATE"]),
+    get_string_list_with_default(toml, "freebsd.pkg_licenses", ["PRIVATE"]),
   )
   use pkg_pairs <- result.try(get_pairs(toml))
 
@@ -567,7 +568,7 @@ fn get_pairs(d: Dict(String, Toml)) -> Result(List(ConfigPair), AppError) {
 }
 
 /// Extract a string from a toml dict, use the default value if the key is missing.
-pub fn get_optional_string(
+pub fn get_string_with_default(
   toml: Dict(String, Toml),
   key: String,
   default: String,
@@ -579,7 +580,7 @@ pub fn get_optional_string(
 }
 
 /// Extract a list of strings from a toml dict, use the default value if the key is missing.
-pub fn get_optional_strings(
+pub fn get_string_list_with_default(
   toml: Dict(String, Toml),
   key: String,
   default: List(String),
@@ -976,18 +977,12 @@ fn new_context(config: Config) -> ctx.Value {
       ]
       |> list.append(full_prop_list)
   }
-  let full_prop_list = case config.pkg_user_uid {
-    Some(uid) ->
-      [
-        ctx.Prop("pkg_user_uid", ctx.Str(uid)),
-        ctx.Prop("pkg_user_uid_defined", ctx.Bool(True)),
-      ]
-      |> list.append(full_prop_list)
-    _ ->
-      [
-        ctx.Prop("pkg_user_uid_defined", ctx.Bool(False)),
-      ]
-      |> list.append(full_prop_list)
+  let full_prop_list = {
+    [
+      ctx.Prop("pkg_user_uid", ctx.Str(config.pkg_user_uid)),
+      ctx.Prop("pkg_user_uid_defined", ctx.Bool(True)),
+    ]
+    |> list.append(full_prop_list)
   }
 
   ctx.Dict(full_prop_list)
