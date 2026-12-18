@@ -52,6 +52,7 @@ pub type AppError {
   UnableToCreateProjectTemplateDir(String, String, simplifile.FileError)
   UnableToCreateOutputDir(simplifile.FileError)
   UnableToAppendPlistFile(String, String, simplifile.FileError)
+  UnableToResetPlistFile(String, simplifile.FileError)
   UnableToBuildPackage(#(Int, String))
   UnexpectedPlistLineType(String)
   UnableToGetPlistFiles(String, String, simplifile.FileError)
@@ -63,7 +64,7 @@ pub type AppError {
   UnableToWriteProjectedTemplate(String, String, simplifile.FileError)
   UnableToCopyPlistFile(String, String, simplifile.FileError)
   UnableToCreateMetadatDir(simplifile.FileError)
-  UnableToListBuiltPackages(#(Int, String))
+  UnableToListBuiltPackages(String, simplifile.FileError)
   UnableToCreatePlistFileDirective(String, simplifile.FileError)
   MissingGleamTomlFile(String)
   UnableToCheckForMissingGleamTomlFile(String, simplifile.FileError)
@@ -116,10 +117,10 @@ pub type ConfigPair {
 ///
 /// https://man.freebsd.org/cgi/man.cgi?query=pkg-create
 /// """
-///       The plist is a  sequential  list	 of  lines  which  can	have  keywords
-///       prepended. A  keyword	starts with an `@'.  Lines not starting	with a
+///       The plist is a  sequential  list\t of  lines  which  can\thave  keywords
+///       prepended. A  keyword\tstarts with an `@'.  Lines not starting\twith a
 ///       keyword are considered as paths to a file.  If started with a `/'  then
-///       it is considered	an absolute path.  Otherwise the file is considered as
+///       it is considered\tan absolute path.  Otherwise the file is considered as
 ///       relative to PREFIX.
 /// """
 ///
@@ -179,9 +180,10 @@ pub type Config {
     app_version: String,
     /// Freebsd package user name, used in +POST_INSTALL and rc, defaults to `root`.
     pkg_user_name: String,
-    /// Freebsd package user uid, used in +POST_INSTALL and rc. If not provided, then no new users
-    /// will be created, and the pkg_user_uid will be '0' for root.
-    pkg_user_uid: String,
+    /// Freebsd package user uid, used in +POST_INSTALL and rc. When None, templates
+    /// receive pkg_user_uid = "0" and pkg_user_uid_defined = false. When Some(uid),
+    /// templates receive pkg_user_uid = uid and pkg_user_uid_defined = true.
+    pkg_user_uid: Option(String),
     /// Freebsd root directory, used in +POST_INSTALL defaults to not using `-R PKG_ROOT_DIR` in commands using `pw`.
     pkg_root_dir: Option(String),
     /// Freebsd package long description, used in +DESC, required (no default).
@@ -333,11 +335,10 @@ pub fn new_config(toml: Dict(String, Toml)) -> Result(Config, AppError) {
     "freebsd.pkg_user_name",
     "root",
   ))
-  use pkg_user_uid <- result.try(get_string_with_default(
-    toml,
-    "freebsd.pkg_user_uid",
-    "0",
-  ))
+  let pkg_user_uid = case get_string(toml, "freebsd.pkg_user_uid") {
+    Ok(uid) -> Some(uid)
+    Error(_) -> None
+  }
   let pkg_root_dir = case get_string(toml, "freebsd.pkg_root_dir") {
     Ok(s) -> Some(s)
     Error(_) -> None
@@ -763,7 +764,11 @@ fn process_plist_directory(
     |> result.map_error(UnableToGetPlistFiles(plist_file, source_dir_path, _))
     |> result.map(fn(files) {
       let start_len = string.length(source_dir_path)
-      let raw_files = files |> list.map(string.drop_start(_, start_len))
+      // sort for deterministic plist output; get_files ordering is filesystem-dependent
+      let raw_files =
+        files
+        |> list.map(string.drop_start(_, start_len))
+        |> list.sort(string.compare)
       let plist_files = raw_files |> list.map(filepath.join(dest_dir, _))
       let staging_target_dir = filepath.join(staging_dir, dest_dir)
       append_strings_to_plist(plist_file, plist_files)
@@ -857,8 +862,20 @@ pub fn gen_staging(
   user_templates_dir: Result(String, Nil),
   erlang_shipment_dir: String,
 ) -> Result(Nil, AppError) {
-  config
-  |> gen_templates(default_templates_dir, user_templates_dir, metadata_dir)
+  // ensure metadata dir exists and start from a clean plist so repeated runs
+  // (or direct calls) don't accumulate stale entries
+  let plist_file = filepath.join(metadata_dir, pkg_plist)
+  metadata_dir
+  |> simplifile.create_directory_all
+  |> result.map_error(UnableToCreateMetadatDir)
+  |> result.try(fn(_) {
+    simplifile.write(plist_file, "")
+    |> result.map_error(UnableToResetPlistFile(plist_file, _))
+  })
+  |> result.try(fn(_) {
+    config
+    |> gen_templates(default_templates_dir, user_templates_dir, metadata_dir)
+  })
   |> result.try(fn(cfg) { update_config_with_rc_files(cfg, metadata_dir) })
   |> result.try(fn(cfg) {
     update_config_with_erlang_shipment_files(cfg, erlang_shipment_dir)
@@ -977,12 +994,19 @@ fn new_context(config: Config) -> ctx.Value {
       ]
       |> list.append(full_prop_list)
   }
-  let full_prop_list = {
-    [
-      ctx.Prop("pkg_user_uid", ctx.Str(config.pkg_user_uid)),
-      ctx.Prop("pkg_user_uid_defined", ctx.Bool(True)),
-    ]
-    |> list.append(full_prop_list)
+  let full_prop_list = case config.pkg_user_uid {
+    Some(uid) ->
+      [
+        ctx.Prop("pkg_user_uid", ctx.Str(uid)),
+        ctx.Prop("pkg_user_uid_defined", ctx.Bool(True)),
+      ]
+      |> list.append(full_prop_list)
+    None ->
+      [
+        ctx.Prop("pkg_user_uid", ctx.Str("0")),
+        ctx.Prop("pkg_user_uid_defined", ctx.Bool(False)),
+      ]
+      |> list.append(full_prop_list)
   }
 
   ctx.Dict(full_prop_list)
@@ -1111,7 +1135,7 @@ fn build_package(
     "-r",
     staging_dir,
     "-p",
-    metadata_dir <> "/" <> pkg_plist,
+    filepath.join(metadata_dir, pkg_plist),
     "-o",
     output_dir,
   ]
@@ -1119,8 +1143,15 @@ fn build_package(
   shellout.command(run: "pkg", in: ".", with: args, opt: [])
   |> result.map_error(UnableToBuildPackage)
   |> result.try(fn(_) {
-    logging.log(logging.Debug, "ls " <> output_dir)
-    shellout.command(run: "/bin/ls", in: ".", with: [output_dir], opt: [])
-    |> result.map_error(UnableToListBuiltPackages)
+    logging.log(logging.Debug, "listing built packages in " <> output_dir)
+    simplifile.get_files(output_dir)
+    |> result.map_error(UnableToListBuiltPackages(output_dir, _))
+    |> result.map(fn(package_paths) {
+      let package_paths = list.sort(package_paths, string.compare)
+      list.each(package_paths, fn(path) {
+        logging.log(logging.Debug, "built package: " <> path)
+      })
+      string.join(package_paths, "\n")
+    })
   })
 }

@@ -1,5 +1,5 @@
 ---
-version: 2.0.0
+version: 2.0.3
 title: custom_templates_/pkg-plist
 ---
 @mode 0554
@@ -23,6 +23,6 @@ title: custom_templates_/pkg-plist
 @group 
 /usr/local/wobble/wobble.txt
 @dir /usr/local/wibble
-@dir /usr/local/wibble
+@dir /usr/local/wibble/sub
 @include relative_path_to_another_plist_file
 

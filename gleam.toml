@@ -1,5 +1,5 @@
 name = "glm_freebsd_package"
-version = "4.1.0"
+version = "4.2.0"
 
 description = "CLI tool to package a Gleam app as a FreeBSD package, with a service script."
 licences = ["GPL-3.0-or-later"]
@@ -11,7 +11,7 @@ repository = { type = "github", user = "toddg", repo = "glm_freebsd.git" }
 
 [dependencies]
 gleam_stdlib = ">= 0.44.0 and < 2.0.0"
-clip = ">= 1.2.0 and < 2.0.0"
+clip = ">= 2.0.0 and < 3.0.0"
 handles = ">= 5.0.0 and < 6.0.0"
 argv = ">= 1.0.2 and < 2.0.0"
 simplifile = ">= 2.4.0 and < 3.0.0"

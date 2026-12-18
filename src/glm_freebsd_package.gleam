@@ -96,7 +96,7 @@ fn logging_configure_log_level(level: String) -> Nil {
   let logging_level = case level {
     "debug" -> logging.Debug
     "info" -> logging.Info
-    "warn" -> logging.Warning
+    "warn" | "warning" -> logging.Warning
     "error" -> logging.Error
     // default to debug logging
     _ -> logging.Debug

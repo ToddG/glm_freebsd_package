@@ -11,3 +11,4 @@ DELETE_ME/*
 glm_freebsd
 /staging
 /priv/example/staging
+/lumo_package

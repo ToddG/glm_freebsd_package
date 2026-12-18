@@ -11,8 +11,10 @@ help:
 	@echo ""
 	@grep '^.PHONY: .* #' Makefile | sed 's/\.PHONY: \(.*\) # \(.*\)/\1:\t\t\2/' | expand -t20
 
+LUMO_DIR:=lumo_package
+
 .PHONY: all # clean format check test install manual_test
-all: clean format check test install manual_test
+all: clean format check test install lumo
 
 PKG_NAME := glm_freebsd_package
 PKG_VERSION := 1.0.0
@@ -39,6 +41,7 @@ clean:
 	rm -rf ./priv/example/build
 	rm -rf ./priv/example/staging
 	rm -rf ./priv/example/packages
+	rm -rf $(LUMO_DIR)
 
 .PHONY: format # gleam format
 format:
@@ -101,3 +104,9 @@ manual_test:
 	sudo service example stop
 	sudo pkg remove -y example
 
+.PHONY: lumo # prep a lumo directory for LLM assistance
+lumo:
+	if [ -d $(LUMO_DIR) ]; then rm -rf $(LUMO_DIR); fi
+	mkdir -p $(LUMO_DIR)
+	tar --exclude="$(LUMO_DIR)" --exclude="./staging" --exclude="./build" --exclude=".github/" --exclude=".git/" -cf - . | (cd $(LUMO_DIR) && tar xpf -)
+	(cd $(LUMO_DIR) && find . -name "*.gleam" -exec sh -c 'for f; do mv "$$f" "$$f.txt"; done' _ {} +)
